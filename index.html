@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>香港實景巴士駕駛模擬器 v0.1 vision (Beta)</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; touch-action: none; }
+        #canvas-container { width: 100vw; height: 100vh; }
+        
+        /* 🎛️ 遊戲主UI面板 */
+        #ui-panel {
+            position: absolute; top: 10px; left: 10px;
+            background: rgba(0,0,0,0.7); color: white; padding: 15px;
+            border-radius: 8px; font-size: 14px; pointer-events: none; z-index: 10;
+            display: none; 
+        }
+        #hk-sign {
+            position: absolute; top: 10px; right: 10px;
+            background: #007A33; color: white; border: 4px solid white;
+            padding: 5px 20px; font-weight: bold; font-size: 18px; text-align: center; z-index: 10;
+        }
+        .side-btn {
+            position: absolute; right: 10px;
+            background: rgba(0,0,0,0.8); color: #fff; border: 2px solid #fff;
+            padding: 10px 15px; border-radius: 8px; cursor: pointer; z-index: 20; font-size:14px;
+            display: none; 
+        }
+        #weather-btn { top: 110px; }
+        #zoom-btn { top: 165px; background: #004d99; font-weight: bold; }
+        #zoom-btn:hover { background: #0073e6; }
+        #restart-btn { top: 220px; background: #8b0000; font-weight: bold; }
+        #restart-btn:hover { background: #ff3333; }
+        
+        .controls { font-size: 12px; color: #aaa; margin-top: 5px; }
+        .station-info { color: #ffcc00; font-weight: bold; }
+        #score-panel {
+            position: absolute; top: 280px; right: 10px;
+            background: rgba(0,0,0,0.7); color: #00ffcc; padding: 12px;
+            border-radius: 8px; font-size: 16px; z-index: 10; text-align: right;
+            display: none; 
+        }
+        
+        /* 📱 手機虛擬按鍵面板 */
+        #mobile-controls {
+            position: absolute; bottom: 30px; left: 0; width: 100%;
+            display: none; justify-content: space-between; padding: 0 30px; box-sizing: border-box;
+            pointer-events: none; z-index: 30;
+        }
+        .control-group { display: flex; gap: 15px; pointer-events: auto; }
+        .m-btn {
+            width: 70px; height: 70px; background: rgba(50,50,50,0.7); border: 2px solid #aaa;
+            border-radius: 50%; color: white; font-size: 24px; font-weight: bold;
+            display: flex; align-items: center; justify-content: center; user-select: none;
+            cursor: pointer;
+        }
+        .m-btn:active { background: rgba(0, 255, 204, 0.6); border-color: #00ffcc; }
+
+        /* 💥 碰撞與環境特效 */
+        #crash-overlay {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(255, 0, 0, 0.4); opacity: 0; pointer-events: none; z-index: 100;
+            transition: opacity 0.1s ease-out;
+        }
+
+        /* 🎮 1. 遊戲開始畫面選單 */
+        #start-screen {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(10, 10, 22, 0.9); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; color: white; z-index: 300;
+            text-align: center; box-sizing: border-box; padding: 20px;
+        }
+        #start-screen h1 { font-size: 38px; color: #ffcc00; margin-bottom: 5px; text-shadow: 0 0 10px rgba(255,204,0,0.4); }
+        #start-screen p { max-width: 500px; color: #ccc; font-size: 14px; line-height: 1.6; margin-bottom: 25px; }
+        .menu-btn {
+            background: #007A33; color: white; border: 2px solid white; padding: 14px 40px;
+            font-size: 20px; border-radius: 30px; cursor: pointer; font-weight: bold;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.4); transition: transform 0.2s, background 0.2s;
+        }
+        .menu-btn:hover { background: #00b34a; transform: scale(1.05); }
+
+        /* 💀 2. 墜毀死亡畫面 */
+        #gameover-screen {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0, 0, 0, 0.9); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; color: #ff3333; z-index: 200;
+            opacity: 0; pointer-events: none; transition: opacity 0.5s ease-in-out;
+        }
+        #gameover-screen h1 { font-size: 48px; margin-bottom: 10px; text-shadow: 0 0 10px #ff0000; }
+        
+        /* 🏆 3. 任務完滿通關結算畫面 */
+        #finish-screen {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(5, 20, 15, 0.95); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; color: white; z-index: 400;
+            opacity: 0; pointer-events: none; transition: opacity 0.6s ease-in-out;
+            text-align: center;
+        }
+        #finish-screen h1 { font-size: 44px; color: #00ffff; margin-bottom: 5px; text-shadow: 0 0 15px #00ffff; }
+        #finish-screen .stats-card {
+            background: rgba(255,255,255,0.08); border: 1px solid rgba(0,255,255,0.2);
+            padding: 25px 40px; border-radius: 12px; margin: 20px 0; font-size: 18px; line-height: 2;
+        }
+        #finish-screen span { font-weight: bold; color: #ffcc00; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="crash-overlay"></div>
+    
+    <div id="start-screen">
+        <h1>香港巴士營運模擬器</h1>
+        <p style="color:#00ffcc; font-weight:bold; margin-top:0;">v0.1 vision (Beta)</p>
+        <p>歡迎車長！你即將駕駛雙層巴士沿九龍主要幹道營運。沿途必須遵從香港靠左行駛法規、安全停靠15個站點、切勿飛站及衝紅燈！</p>
+        <button class="menu-btn" id="start-mission-btn">開始載客任務 ➔</button>
+    </div>
+
+    <div id="gameover-screen">
+        <h1>GAME OVER</h1>
+        <p style="color:#aaa; font-size:18px;">你的巴士跌出了虛空世界！</p>
+        <button class="menu-btn" style="background:#ff3333; font-size:16px; padding:10px 25px;" onclick="window.location.reload()">重新啟動任務</button>
+    </div>
+
+    <div id="finish-screen">
+        <h1>🎉 任務順利完滿完成！</h1>
+        <p style="color:#aaa; font-size:16px;">你已成功將巴士駕駛抵達終點：尖沙咀碼頭總站</p>
+        
+        <div class="stats-card">
+            <div>⏱️ 總共消耗時間: <span id="final-time">0.0</span> 秒</div>
+            <div>🚏 巴士站靠站數: <span id="final-stops" style="color:#ffcc00;">0 / 0</span></div>
+            <div>🏆 最終取得總分: <span id="final-score" style="color:#00ffcc; font-size:24px;">0</span> 分</div>
+        </div>
+        
+        <button class="menu-btn" style="background:#004d99;" onclick="window.location.reload()">🔄 再玩一次 (重新開始)</button>
+    </div>
+
+    <div id="hk-sign">彌敦道 <br> <span style="font-size:14px;">Nathan Road</span></div>
+    
+    <div id="ui-panel">
+        <h2>香港巴士營運</h2>
+        <div>時速: <span id="speed">0</span> km/h</div>
+        <div>車上乘客: <span id="passenger-count" style="color:#00ffcc; font-weight:bold;">0</span> 人</div>
+        <div>紅綠燈: <span id="light-status" style="font-weight:bold;">--</span></div>
+        <div style="margin-top: 8px;">目標任務: <span id="target-task" class="station-info">準備出發...</span></div>
+        <div class="controls">操作: 鍵盤 W/A/S/D 或 畫面虛擬按鍵</div>
+    </div>
+
+    <button id="weather-btn" class="side-btn">🌤 切換天氣</button>
+    <button id="zoom-btn" class="side-btn">🎥 鏡頭縮放 (Zoom 3)</button>
+    <button id="restart-btn" class="side-btn" onclick="window.location.reload()">🔄 重新開始</button>
+
+    <div id="score-panel">
+        ⏱ 時間: <span id="timer">0.0</span>s<br>🏆 分數: <span id="score">0</span>
+    </div>
+
+    <div id="mobile-controls">
+        <div class="control-group">
+            <div class="m-btn" id="btn-left">←</div>
+            <div class="m-btn" id="btn-right">→</div>
+        </div>
+        <div class="control-group">
+            <div class="m-btn" id="btn-brake">S</div>
+            <div class="m-btn" id="btn-accel">W</div>
+        </div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script>
+        // --- 0. 流程控制開關 ---
+        let isGameStarted = false; 
+
+        // --- 1. 基礎場景 ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0a16); 
+        scene.fog = new THREE.FogExp2(0x0a0a16, 0.006);
+
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth/window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        let currentZoomLevel = 3;
+        const zoomBtn = document.getElementById('zoom-btn');
+        zoomBtn.addEventListener('click', () => {
+            if (currentZoomLevel === 3) {
+                currentZoomLevel = 1;
+                zoomBtn.innerText = "🎥 鏡頭縮放 (Zoom 1 - 車頭)";
+            } else {
+                currentZoomLevel = 3;
+                zoomBtn.innerText = "🎥 鏡頭縮放 (Zoom 3 - 跟隨)";
+            }
+        });
+
+        // --- 2. 燈光 ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffeebb, 0.8);
+        dirLight.position.set(100, 150, 50);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        // --- 3. 都市路網定義 ---
+        const roadMat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.85 });
+        const staticObstacles = []; 
+        const roadSegments = []; 
+
+        function createRoadSegment(w, l, x, z, isHorizontal = false) {
+            const geo = new THREE.PlaneGeometry(w, l);
+            const mesh = new THREE.Mesh(geo, roadMat);
+            mesh.rotation.x = -Math.PI/2;
+            if(isHorizontal) mesh.rotation.z = Math.PI/2;
+            mesh.position.set(x, 0, z);
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+
+            roadSegments.push({
+                minX: isHorizontal ? x - l/2 : x - w/2,
+                maxX: isHorizontal ? x + l/2 : x + w/2,
+                minZ: isHorizontal ? z - w/2 : z - l/2,
+                maxZ: isHorizontal ? z + w/2 : z + l/2
+            });
+        }
+
+        createRoadSegment(30, 600, -4, 200, false);            // 街道 1 (縱向) X:-4
+        createRoadSegment(30, 500, 231, -100, true);           // 街道 2 (橫向) Z:-100
+        createRoadSegment(30, 600, 466, -385, false);          // 街道 3 (縱向) X:466
+        createRoadSegment(30, 500, 231, -685, true);           // 街道 4 (橫向) Z:-685
+
+        // 🏢 建築物生成
+        const neonColors = [0xff0055, 0x00ffcc, 0xffcc00, 0x00ff00, 0xff00ff];
+        function createBuilding(x, z, neonColor) {
+            const h = 45 + Math.random()*50;
+            const w = 16 + Math.random()*10;
+            const d = 18 + Math.random()*6;
+            const geo = new THREE.BoxGeometry(w, h, d);
+            const mat = new THREE.MeshStandardMaterial({ color: 0x16161f, roughness: 0.6 });
+            const b = new THREE.Mesh(geo, mat);
+            b.position.set(x, h/2, z);
+            b.castShadow = true;
+            scene.add(b);
+
+            const sign = new THREE.Mesh(new THREE.BoxGeometry(4, 8, 0.4), new THREE.MeshBasicMaterial({ color: neonColor }));
+            if (Math.abs(x) < 50 || Math.abs(x - 466) < 50) {
+                sign.position.set(x > 0 ? x - w/2 - 0.2 : x + w/2 + 0.2, h/3, z);
+            } else {
+                sign.position.set(x, h/3, z > -400 ? z + d/2 + 0.2 : z - d/2 - 0.2);
+            }
+            scene.add(sign);
+            staticObstacles.push({ x, z, rX: w/2, rZ: d/2, type: 'Building' });
+        }
+        
+        for(let z = -60; z <= 480; z += 40) { createBuilding(-28, z, neonColors[Math.floor(Math.random()*5)]); createBuilding(20, z, neonColors[Math.floor(Math.random()*5)]); }
+        for(let x = 30; x <= 420; x += 45) { createBuilding(x, -128, neonColors[0]); createBuilding(x, -72, neonColors[1]); createBuilding(x + 20, -148, neonColors[2]); }
+        for(let z = -660; z <= -140; z += 40) { createBuilding(436, z, neonColors[3]); createBuilding(496, z, neonColors[4]); createBuilding(522, z, neonColors[1]); }
+        for(let x = 30; x <= 420; x += 45) { createBuilding(x, -717, neonColors[2]); createBuilding(x, -653, neonColors[0]); }
+
+        // --- 4. 🚏 香港巴士站點 ---
+        function getRandomIn() { return Math.floor(Math.random() * 8) + 1; }
+        function getRandomOut() { return Math.floor(Math.random() * 6); }
+
+        const routeStops = [
+            { x: -16, z: 450,  name: "1. 彌敦道總站", in: getRandomIn(), out: 0 },
+            { x: -16, z: 320,  name: "2. 旺角站", in: getRandomIn(), out: getRandomOut() },
+            { x: -16, z: 210,  name: "3. 太子站", in: getRandomIn(), out: getRandomOut() },
+            { x: -16, z: 100,  name: "4. 深水埗站", in: getRandomIn(), out: getRandomOut() },
+            { x: -16, z: -10,  name: "5. 長沙灣站", in: getRandomIn(), out: getRandomOut() },
+            { x: 60,  z: -112, name: "6. 荔枝角站", in: getRandomIn(), out: getRandomOut() },
+            { x: 150, z: -112, name: "7. 美孚站", in: getRandomIn(), out: getRandomOut() },
+            { x: 260, z: -112, name: "8. 荔景站", in: getRandomIn(), out: getRandomOut() },
+            { x: 380, z: -112, name: "9. 葵芳站", in: getRandomIn(), out: getRandomOut() },
+            { x: 450, z: -200, name: "10. 葵興站", in: getRandomIn(), out: getRandomOut() },
+            { x: 450, z: -350, name: "11. 大窩口站", in: getRandomIn(), out: getRandomOut() },
+            { x: 450, z: -520, name: "12. 荃灣站", in: getRandomIn(), out: getRandomOut() },
+            { x: 320, z: -673, name: "13. 油麻地站", in: getRandomIn(), out: getRandomOut() },
+            { x: 140, z: -673, name: "14. 佐敦站", in: getRandomIn(), out: getRandomOut() },
+            { x: 10,  z: -673, name: "15. 尖沙咀碼頭(終點)", in: 0, out: 999 }
+        ];
+
+        const stopCrowds = []; 
+        function createBusSignAndCrowd(stop, index) {
+            const g = new THREE.Group();
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.1,4,8), new THREE.MeshStandardMaterial({ color: 0xaaaaaa }));
+            pole.position.y = 2; g.add(pole);
+            const board = new THREE.Mesh(new THREE.BoxGeometry(1.6,1.0,0.1), new THREE.MeshStandardMaterial({ color: 0xffcc00 }));
+            board.position.y = 3.8; g.add(board);
+            g.position.set(stop.x, 0, stop.z);
+            scene.add(g);
+
+            const crowdGroup = new THREE.Group();
+            if (stop.in > 0) {
+                for(let i = 0; i < stop.in; i++){
+                    const psg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.5), new THREE.MeshStandardMaterial({ color: 0x00ffcc }));
+                    crowdGroup.add(psg);
+                    psg.position.set((Math.random()*1.4 - 0.7), 0.6, (Math.random()*2 - 1));
+                }
+                crowdGroup.position.set(stop.x, 0, stop.z);
+                scene.add(crowdGroup);
+            }
+            stopCrowds[index] = crowdGroup;
+        }
+        routeStops.forEach((stop, idx) => createBusSignAndCrowd(stop, idx));
+
+        // --- 5. 雙層巴士車體 ---
+        const busGroup = new THREE.Group();
+        const bodyLower = new THREE.Mesh(new THREE.BoxGeometry(3.2,2,12), new THREE.MeshStandardMaterial({ color: 0xcc2229 }));
+        bodyLower.position.y = 1.3; bodyLower.castShadow = true; busGroup.add(bodyLower);
+        const bodyUpper = new THREE.Mesh(new THREE.BoxGeometry(3.2,1.8,12), new THREE.MeshStandardMaterial({ color: 0xd4af37 }));
+        bodyUpper.position.y = 3.2; bodyUpper.castShadow = true; busGroup.add(bodyUpper);
+        const frontWindow = new THREE.Mesh(new THREE.BoxGeometry(3.1,1,3), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+        frontWindow.position.set(0,3.2,-4.6); busGroup.add(frontWindow);
+
+        const headlightMat = new THREE.MeshBasicMaterial({ color: 0xffffcc });
+        [-1, 1].forEach(side => {
+            const hl = new THREE.Mesh(new THREE.BoxGeometry(0.6,0.4,0.2), headlightMat);
+            hl.position.set(side, 0.8, -6); busGroup.add(hl);
+        });
+
+        const wheelGeo = new THREE.CylinderGeometry(0.6,0.6,0.6,16);
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+        const wheels = [];
+        [[-1.6,0.6,-4],[1.6,0.6,-4], [-1.6,0.6,3],[1.6,0.6,3], [-1.6,0.6,4.5],[1.6,0.6,4.5]].forEach(pos => {
+            const w = new THREE.Mesh(wheelGeo, wheelMat);
+            w.rotation.z = Math.PI/2; w.position.set(pos[0],pos[1],pos[2]); w.castShadow = true;
+            busGroup.add(w); wheels.push(w);
+        });
+        scene.add(busGroup);
+        busGroup.position.set(-10.5, 0, 490); 
+
+        // --- 6. 🚦 紅綠燈系統 ---
+        const trafficLights = [];
+        function createTrafficLight(x, z, rotY=0) {
+            const g = new THREE.Group();
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.15,6,8), new THREE.MeshStandardMaterial({ color: 0x444444 }));
+            pole.position.y = 3; g.add(pole);
+            const box = new THREE.Mesh(new THREE.BoxGeometry(0.8,2.2,0.5), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+            box.position.y = 6; g.add(box);
+
+            const red = new THREE.Mesh(new THREE.SphereGeometry(0.25,16,16), new THREE.MeshBasicMaterial({ color: 0x550000 })); red.position.set(0, 6.6, 0.3); g.add(red);
+            const yellow = new THREE.Mesh(new THREE.SphereGeometry(0.25,16,16), new THREE.MeshBasicMaterial({ color: 0x553300 })); yellow.position.set(0, 6.0, 0.3); g.add(yellow);
+            const green = new THREE.Mesh(new THREE.SphereGeometry(0.25,16,16), new THREE.MeshBasicMaterial({ color: 0x005500 })); green.position.set(0, 5.4, 0.3); g.add(green);
+
+            g.rotation.y = rotY; g.position.set(x, 0, z); scene.add(g);
+            trafficLights.push({ red, yellow, green, x, z, state:'green' });
+            staticObstacles.push({ x, z, rX: 0.8, rZ: 0.8, type: 'LightPole' });
+        }
+        createTrafficLight(-18, 250, 0);          
+        createTrafficLight(-18, 50, 0);           
+        createTrafficLight(200, -118, Math.PI/2);  
+        createTrafficLight(450, -280, 0);          
+        createTrafficLight(250, -670, Math.PI/2);  
+
+        let lightTimer = 0, lightCycle = 0;
+        function updateTrafficLights(dt) {
+            lightTimer += dt;
+            if (lightTimer > [6, 2, 5][lightCycle]) { lightTimer = 0; lightCycle = (lightCycle + 1) % 3; }
+            trafficLights.forEach(tl => {
+                tl.red.material.color.setHex(lightCycle===2 ? 0xff0000 : 0x550000);
+                tl.yellow.material.color.setHex(lightCycle===1 ? 0xffaa00 : 0x553300);
+                tl.green.material.color.setHex(lightCycle===0 ? 0x00ff00 : 0x005500);
+                tl.state = lightCycle===0?'green':(lightCycle===1?'yellow':'red');
+            });
+            const names = {green:'🟢 綠燈通行', yellow:'🟡 黃燈準備', red:'🔴 紅燈停車'};
+            const colors = {green:'#00ff55', yellow:'#ffaa00', red:'#ff3333'};
+            document.getElementById('light-status').innerText = names[trafficLights[0].state];
+            document.getElementById('light-status').style.color = colors[trafficLights[0].state];
+        }
+
+        // --- 7. 🚗 智能港式靠左行車 AI 車輛系統 ---
+        const aiCars = [];
+        const carColors = [0x3366ff, 0xff6600, 0xffffff, 0x00cc66, 0x888888];
+        
+        function createAICar(startX, startZ, targetStreet, speed, targetDir) {
+            const g = new THREE.Group();
+            const color = carColors[Math.floor(Math.random() * carColors.length)];
+            const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.4, 4.8), new THREE.MeshStandardMaterial({ color }));
+            body.position.y = 0.7; body.castShadow = true; g.add(body);
+            g.position.set(startX, 0, startZ);
+            scene.add(g);
+            aiCars.push({ group: g, x: startX, z: startZ, street: targetStreet, speed: speed, dir: targetDir });
+        }
+
+        // 街道 1 AI (縱向 X=-4軸): 靠左 (南下在西側 X=-10.5, 北上在東側 X=2.5)
+        createAICar(-10.5, 400, 1, 13, -1);
+        createAICar(-10.5, 150, 1, 11, -1);
+        createAICar(2.5, 250, 1, 14, 1);
+
+        // 街道 2 AI (橫向 Z=-100軸): 靠左 (東行在南側 Z=-110.5, 西行在北側 Z=-89.5)
+        createAICar(50, -110.5, 2, 13, 1);
+        createAICar(250, -110.5, 2, 14, 1);
+
+        // 街道 3 AI (縱向 X=466軸)
+        createAICar(459.5, -200, 3, 12, 1);   
+        createAICar(476.5, -450, 3, 15, -1);  
+        createAICar(459.5, -350, 3, 13, 1);   
+        createAICar(476.5, -180, 3, 14, -1);  
+
+        // 街道 4 AI (橫向 Z=-685軸)
+        createAICar(440, -695.5, 4, 13, -1);
+        createAICar(360, -695.5, 4, 14, -1);
+        createAICar(280, -695.5, 4, 12, -1);
+        createAICar(200, -695.5, 4, 15, -1);
+        createAICar(120, -695.5, 4, 11, -1);
+
+        function updateAICars(dt) {
+            aiCars.forEach(c => {
+                if (c.street === 1) {
+                    c.z += c.speed * c.dir * dt;
+                    if (c.dir === -1 && c.z <= -110.5) { c.street = 2; c.z = -110.5; c.dir = 1; }
+                    if (c.z > 490) c.z = -90;
+                    c.group.position.set(c.dir < 0 ? -10.5 : 2.5, 0, c.z);
+                    c.group.rotation.y = c.dir < 0 ? 0 : Math.PI;
+                } 
+                else if (c.street === 2) {
+                    c.x += c.speed * c.dir * dt;
+                    if (c.dir === 1 && c.x >= 459.5) { c.street = 3; c.x = 459.5; c.dir = 1; }
+                    if (c.x < -15) c.x = 460;
+                    c.group.position.set(c.x, 0, c.dir > 0 ? -110.5 : -89.5);
+                    c.group.rotation.y = c.dir > 0 ? Math.PI/2 : -Math.PI/2;
+                } 
+                else if (c.street === 3) {
+                    c.z += c.speed * (-c.dir) * dt; 
+                    if (c.dir === 1 && c.z <= -695.5) { c.street = 4; c.z = -695.5; c.dir = -1; }
+                    if (c.dir === -1 && c.z >= -100) { c.z = -680; }
+                    
+                    c.group.position.set(c.dir > 0 ? 459.5 : 476.5, 0, c.z);
+                    c.group.rotation.y = c.dir > 0 ? 0 : Math.PI;
+                } 
+                else if (c.street === 4) {
+                    c.x += c.speed * c.dir * dt;
+                    if (c.dir === -1 && c.x <= -10.5) { c.street = 1; c.x = -10.5; c.dir = -1; }
+                    if (c.x > 480) c.x = 0;
+                    c.group.position.set(c.x, 0, c.dir > 0 ? -674.5 : -695.5);
+                    c.group.rotation.y = c.dir > 0 ? Math.PI/2 : -Math.PI/2;
+                }
+            });
+        }
+
+        // --- 8. 天氣模組 ---
+        let rainEnabled = false, isNight = true;
+        const rainCount = 2000; const rainGeo = new THREE.BufferGeometry(); const rainPos = new Float32Array(rainCount * 3);
+        for(let i=0;i<rainCount;i++){ rainPos[i*3]=(Math.random()-0.5)*400; rainPos[i*3+1]=Math.random()*100; rainPos[i*3+2]=(Math.random()-0.5)*800; }
+        rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos,3));
+        const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color:0xaaaaee, size:0.25, transparent:true, opacity:0.5 }));
+        rain.visible = false; scene.add(rain);
+
+        document.getElementById('weather-btn').addEventListener('click', () => {
+            if (!rainEnabled && isNight) {
+                rainEnabled = true; rain.visible = true; scene.background = new THREE.Color(0x181822);
+                document.getElementById('weather-btn').innerText = '🌧 雨天';
+            } else if (rainEnabled) {
+                rainEnabled = false; rain.visible = false; isNight = false;
+                scene.background = new THREE.Color(0x87ceeb); ambientLight.intensity = 1.0; dirLight.intensity = 1.2;
+                document.getElementById('weather-btn').innerText = '☀️ 晴天';
+            } else {
+                isNight = true; scene.background = new THREE.Color(0x0a0a16); ambientLight.intensity = 0.65; dirLight.intensity = 0.8;
+                document.getElementById('weather-btn').innerText = '🌙 夜晚';
+            }
+        });
+
+        // --- 9. 音效系統 ---
+        let audioCtx, engineOsc, engineGain;
+        function initAudio() {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            engineOsc = audioCtx.createOscillator(); engineGain = audioCtx.createGain();
+            engineOsc.type = 'sawtooth'; engineOsc.frequency.value = 45; engineGain.gain.value = 0;
+            engineOsc.connect(engineGain); engineGain.connect(audioCtx.destination); engineOsc.start();
+        }
+        function updateEngineSound(kmh) {
+            if (!engineOsc) return;
+            engineOsc.frequency.setTargetAtTime(45 + kmh * 3.5, audioCtx.currentTime, 0.1);
+            engineGain.gain.setTargetAtTime(kmh > 0 ? Math.min(0.07, 0.02 + kmh*0.001) : 0.015, audioCtx.currentTime, 0.1);
+        }
+        function playBeep(freq, dur) {
+            if (!audioCtx) return;
+            const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+            o.frequency.value = freq; g.gain.value = 0.12; o.connect(g); g.connect(audioCtx.destination);
+            o.start(); g.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1); o.stop(audioCtx.currentTime + dur);
+        }
+
+        // --- 10. 核心操作映射 ---
+        const keys = { w:false, s:false, a:false, d:false };
+        window.addEventListener('keydown', e => { if(isGameStarted && e.key.toLowerCase() in keys) keys[e.key.toLowerCase()]=true; });
+        window.addEventListener('keyup', e => { if(isGameStarted && e.key.toLowerCase() in keys) keys[e.key.toLowerCase()]=false; });
+
+        function setupTouchControl(btnId, keyName) {
+            const btn = document.getElementById(btnId);
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); if(isGameStarted) keys[keyName] = true; }, { passive: false });
+            btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[keyName] = false; });
+            btn.addEventListener('mousedown', (e) => { e.preventDefault(); if(isGameStarted) keys[keyName] = true; });
+            btn.addEventListener('mouseup', (e) => { e.preventDefault(); keys[keyName] = false; });
+        }
+        setupTouchControl('btn-left', 'a'); setupTouchControl('btn-right', 'd');
+        setupTouchControl('btn-accel', 'w'); setupTouchControl('btn-brake', 's');
+
+        let speed = 0, maxSpeed = 16, acceleration = 0.08, braking = 0.18, friction = 0.025;
+
+        // --- 11. 狀態與檢測邏輯 ---
+        let currentStopIndex = 0;
+        let successfulStopsCount = 0; 
+        let currentPassengers = 0;
+        let score = 0, startTime = null, gameFinished = false, redLightViolated = false;
+        let crashCooldown = false, isFallingInVoid = false;
+        let fallVelocityY = 0; 
+        let hasEnteredCurrentStopRange = false; 
+
+        const speedDisplay = document.getElementById('speed');
+        const passengerDisplay = document.getElementById('passenger-count');
+        const taskDisplay = document.getElementById('target-task');
+        const timerDisplay = document.getElementById('timer');
+        const scoreDisplay = document.getElementById('score');
+        const crashOverlay = document.getElementById('crash-overlay');
+        const gameoverScreen = document.getElementById('gameover-screen');
+        const finishScreen = document.getElementById('finish-screen');
+        const hkSignDisplay = document.getElementById('hk-sign');
+
+        // --- 🗺️ 動態街道路牌變更檢測邏輯 ---
+        function updateStreetSigns(x, z) {
+            if (z > -85) {
+                hkSignDisplay.innerHTML = "彌敦道 <br> <span style='font-size:14px;'>Nathan Road</span>";
+            } else if (z <= -85 && z > -130 && x < 430) {
+                hkSignDisplay.innerHTML = "荔枝角道 <br> <span style='font-size:14px;'>Lai Chi Kok Road</span>";
+            } else if (x >= 430 && z > -650) {
+                hkSignDisplay.innerHTML = "長沙灣道 <br> <span style='font-size:14px;'>Cheung Sha Wan Road</span>";
+            } else if (z <= -650) {
+                hkSignDisplay.innerHTML = "梳士巴利道 <br> <span style='font-size:14px;'>Salisbury Road</span>";
+            }
+        }
+
+        // --- 🎬 點擊啟動按鈕觸發事件 ---
+        document.getElementById('start-mission-btn').addEventListener('click', () => {
+            initAudio();
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            
+            document.getElementById('start-screen').style.display = 'none';
+            document.getElementById('ui-panel').style.display = 'block';
+            document.getElementById('weather-btn').style.display = 'block';
+            document.getElementById('zoom-btn').style.display = 'block';
+            document.getElementById('restart-btn').style.display = 'block';
+            document.getElementById('score-panel').style.display = 'block';
+            if (window.innerWidth <= 1024) {
+                document.getElementById('mobile-controls').style.display = 'flex';
+            }
+            
+            isGameStarted = true;
+        });
+
+        function triggerCrash(objectName) {
+            if (crashCooldown || isFallingInVoid) return;
+            crashCooldown = true;
+            score -= 30; scoreDisplay.innerText = score;
+            crashOverlay.style.opacity = "1";
+            taskDisplay.innerHTML = `<span style='color:#ff3333; font-weight:bold;'>💥 發生碰撞 (${objectName})！扣 30 分！</span>`;
+            playBeep(120, 0.4);
+            setTimeout(() => { crashOverlay.style.opacity = "0"; }, 150);
+            setTimeout(() => { crashCooldown = false; }, 1500);
+        }
+
+        function checkCollisions() {
+            const bPos = busGroup.position;
+            for (let obs of staticObstacles) {
+                if (Math.abs(bPos.x - obs.x) < (obs.rX + 1.6) && Math.abs(bPos.z - obs.z) < (obs.rZ + 6)) {
+                    triggerCrash(obs.type === 'Building' ? '建築物' : '紅綠燈桿');
+                    return;
+                }
+            }
+            for (let car of aiCars) {
+                let distance = Math.sqrt(Math.pow(bPos.x - car.group.position.x, 2) + Math.pow(bPos.z - car.group.position.z, 2));
+                if (distance < 5.2) { triggerCrash('前方車輛'); return; }
+            }
+        }
+
+        function checkVoidFalling(dt) {
+            if (gameFinished) return;
+            const bPos = busGroup.position;
+            let isOnRoad = false;
+
+            for (let road of roadSegments) {
+                if (bPos.x >= road.minX && bPos.x <= road.maxX && bPos.z >= road.minZ && bPos.z <= road.maxZ) {
+                    isOnRoad = true;
+                    break;
+                }
+            }
+
+            if (!isOnRoad) {
+                isFallingInVoid = true;
+                speed = speed * 0.9; 
+                fallVelocityY -= 9.8 * dt; 
+                busGroup.position.y += fallVelocityY * dt;
+                busGroup.rotation.x -= 0.02;
+                taskDisplay.innerHTML = "<span style='color:#ff3333; font-weight:bold;'>🚨 警告：已駛離路段！正在墜入虛空！</span>";
+
+                if (busGroup.position.y < -25) {
+                    gameFinished = true;
+                    gameoverScreen.style.opacity = "1";
+                    gameoverScreen.style.pointerEvents = "auto";
+                    if(engineGain) engineGain.gain.value = 0; 
+                    playBeep(90, 1.0);
+                }
+            } else if (!isFallingInVoid) {
+                busGroup.position.y = 0;
+                fallVelocityY = 0;
+            }
+        }
+
+        // --- 12. 主物理與渲染循環 ---
+        let lastTime = performance.now();
+        function animate() {
+            requestAnimationFrame(animate);
+            const now = performance.now();
+            const dt = Math.min((now - lastTime)/1000, 0.05);
+            lastTime = now;
+
+            if (isGameStarted) {
+                if (startTime === null && (keys.w || keys.s)) startTime = now;
+
+                if (!isFallingInVoid) {
+                    if (keys.w) { speed -= acceleration; if(speed < -maxSpeed) speed = -maxSpeed; }
+                    else if (keys.s) { speed += braking; if(speed > 4) speed = 4; }
+                    else {
+                        if(speed < 0) speed += friction;
+                        if(speed > 0) speed -= friction;
+                        if(Math.abs(speed) < 0.04) speed = 0;
+                    }
+
+                    if (Math.abs(speed) > 0.1) {
+                        const steerSpeed = 0.016; 
+                        if (keys.a) busGroup.rotation.y += steerSpeed * (speed < 0 ? 1 : -1);
+                        if (keys.d) busGroup.rotation.y -= steerSpeed * (speed < 0 ? 1 : -1);
+                    }
+                }
+                
+                busGroup.translateZ(speed * 0.1);
+                wheels.forEach(w => w.rotation.x += speed * 0.06);
+            }
+
+            const bPos = busGroup.position;
+            const currentKmh = Math.round(Math.abs(speed)*3.5);
+            speedDisplay.innerText = currentKmh;
+
+            updateTrafficLights(dt); 
+            updateAICars(dt); 
+            
+            if (isGameStarted) {
+                updateEngineSound(currentKmh);
+                updateStreetSigns(bPos.x, bPos.z); 
+
+                if (!gameFinished) {
+                    checkCollisions();
+                    checkVoidFalling(dt); 
+                }
+
+                if (startTime !== null && !gameFinished) {
+                    timerDisplay.innerText = ((now - startTime)/1000).toFixed(1);
+                }
+
+                // 🔴 闖紅燈檢測
+                trafficLights.forEach(tl => {
+                    if (tl.state === 'red' && currentKmh > 5 && !redLightViolated && !isFallingInVoid) {
+                        if (Math.sqrt(Math.pow(bPos.x - tl.x, 2) + Math.pow(bPos.z - tl.z, 2)) < 12) {
+                            redLightViolated = true; score -= 50; scoreDisplay.innerText = score; playBeep(220, 0.4);
+                            taskDisplay.innerHTML = "<span style='color:#ff3333;'>⚠️ 違規闖紅燈！扣 50 分！</span>";
+                            setTimeout(() => { redLightViolated = false; }, 2500);
+                        }
+                    }
+                });
+
+                // 🚏 靠站與飛站懲罰邏輯
+                if (currentStopIndex < routeStops.length && !isFallingInVoid) {
+                    let target = routeStops[currentStopIndex];
+                    let trueDist = Math.sqrt(Math.pow(bPos.x - target.x, 2) + Math.pow(bPos.z - target.z, 2));
+
+                    if (trueDist < 35) { hasEnteredCurrentStopRange = true; }
+
+                    if (hasEnteredCurrentStopRange && trueDist >= 35) {
+                        score -= 40; scoreDisplay.innerText = score;
+                        playBeep(180, 0.5); 
+                        let skippedStopName = target.name;
+                        currentStopIndex++; 
+                        hasEnteredCurrentStopRange = false; 
+
+                        if (currentStopIndex < routeStops.length) {
+                            taskDisplay.innerHTML = `<span style='color:#ff3333; font-weight:bold;'>🚫 未有靠站跳過 ${skippedStopName}！扣 40 分！</span><br>下一站：${routeStops[currentStopIndex].name}`;
+                        }
+                        return;
+                    }
+
+                    if (trueDist < 16) {
+                        if (currentKmh === 0) {
+                            let boarded = target.in;
+                            let alighted = target.out;
+
+                            if (currentStopIndex === routeStops.length - 1) {
+                                alighted = currentPassengers; currentPassengers = 0; boarded = 0;
+                            } else {
+                                if (alighted > currentPassengers) alighted = currentPassengers;
+                                currentPassengers = currentPassengers - alighted + boarded;
+                            }
+                            
+                            passengerDisplay.innerText = currentPassengers;
+                            if (stopCrowds[currentStopIndex]) scene.remove(stopCrowds[currentStopIndex]);
+                            
+                            score += 100; scoreDisplay.innerText = score;
+                            successfulStopsCount++; 
+                            playBeep(850, 0.25);
+                            
+                            let logMsg = `成功靠站！📥 ${boarded}人上車，📤 ${alighted}人下車。`;
+                            currentStopIndex++;
+                            hasEnteredCurrentStopRange = false; 
+
+                            if (currentStopIndex >= routeStops.length) {
+                                gameFinished = true;
+                                const finalElapsedTime = ((now - startTime)/1000).toFixed(1);
+                                const timeBonus = Math.max(0, Math.round(1000 - finalElapsedTime * 3));
+                                score += 500 + timeBonus;
+                                
+                                scoreDisplay.innerText = score;
+                                if(engineGain) engineGain.gain.value = 0;
+                                playBeep(1000, 0.6);
+
+                                document.getElementById('final-time').innerText = finalElapsedTime;
+                                document.getElementById('final-stops').innerText = `${successfulStopsCount} / ${routeStops.length}`;
+                                document.getElementById('final-score').innerText = score;
+                                finishScreen.style.opacity = "1";
+                                finishScreen.style.pointerEvents = "auto";
+                            } else {
+                                taskDisplay.innerHTML = logMsg + " 前往：<span style='color:#00ff55;'>" + routeStops[currentStopIndex].name + "</span>";
+                            }
+                        } else if (!crashCooldown) {
+                            taskDisplay.innerHTML = `<span style='color:#ff3333;'>請完全停穩車輛在左側「${target.name}」！預計 📥${target.in}人上車 / 📤${target.out === 999 ? '全部' : target.out}人下車</span>`;
+                        }
+                    } else if (!redLightViolated && !gameFinished && !crashCooldown) {
+                        taskDisplay.innerHTML = "下一站：<span class='station-info'>" + target.name + "</span> (距離 " + Math.round(trueDist) + " 米)<br><i>⚠️ 注意：請勿直接飛站！如果直接駛過不靠站，將會被扣除 40 分！</i>";
+                    }
+                }
+            }
+
+            // 🎥 變更相機視角位置
+            let relativeCameraOffset;
+            if (currentZoomLevel === 1) {
+                relativeCameraOffset = new THREE.Vector3(0, 1.8, -5.8); 
+                const cameraPos = relativeCameraOffset.applyMatrix4(busGroup.matrixWorld);
+                camera.position.set(cameraPos.x, cameraPos.y, cameraPos.z);
+                const forwardOffset = new THREE.Vector3(0, 1.6, -20).applyMatrix4(busGroup.matrixWorld);
+                camera.lookAt(forwardOffset.x, forwardOffset.y, forwardOffset.z);
+            } else {
+                relativeCameraOffset = new THREE.Vector3(0, 5.5, 17);
+                const cameraPos = relativeCameraOffset.applyMatrix4(busGroup.matrixWorld);
+                camera.position.set(cameraPos.x, cameraPos.y, cameraPos.z);
+                camera.lookAt(bPos.x, bPos.y + 1.2, bPos.z);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
